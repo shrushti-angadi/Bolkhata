@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BolKhata</title>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Tamma+2:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root { --red:#b3202a; --deep:#7c0f1c; --gold:#ffc53d; --paper:#fffdf6; --ink:#17285c; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:radial-gradient(circle at top, var(--red), var(--deep) 70%); color:var(--ink); font:18px/1.5 'Baloo Tamma 2', system-ui, sans-serif; }
+  main { max-width:520px; margin:auto; padding:24px 16px; text-align:center; }
+  h1 { margin:0; font-size:3.4rem; font-weight:800; line-height:1.1; color:var(--gold); }
+  .tag { margin:0; color:#fff; }
+  .lang { display:flex; gap:8px; justify-content:center; margin:18px 0; border:0; padding:0; }
+  .lang input { position:absolute; opacity:0; }
+  .lang span { display:block; padding:6px 18px; border:2px solid var(--gold); border-radius:30px; color:#fff; cursor:pointer; }
+  .lang input:checked + span { background:var(--gold); color:var(--deep); font-weight:600; }
+  .lang input:focus-visible + span { outline:3px solid #fff; }
+  #mic { width:140px; height:140px; border-radius:50%; border:8px solid #fff3; background:var(--gold); background-clip:padding-box; font-size:3.5rem; cursor:pointer; }
+  #mic:active { transform:scale(.95); }
+  #mic:focus-visible { outline:3px solid #fff; }
+  #mic.on { animation:pulse 1.2s infinite; }
+  @keyframes pulse { from { box-shadow:0 0 0 0 #ffc53dcc; } to { box-shadow:0 0 0 30px #ffc53d00; } }
+  @media (prefers-reduced-motion: reduce) { #mic.on { animation:none; outline:4px solid #fff; } }
+  #status { color:#fff; min-height:1.5em; }
+  .book { background:var(--paper); border-radius:18px; padding:16px; text-align:left; box-shadow:0 14px 30px #0005; }
+  form { display:flex; gap:8px; }
+  form input { flex:1; min-width:0; font:inherit; padding:8px 12px; border:2px solid #c9d8ea; border-radius:10px; color:var(--ink); }
+  form button { font:inherit; font-weight:600; padding:8px 20px; border:0; border-radius:10px; background:var(--red); color:#fff; cursor:pointer; }
+  h2 { font-size:1.2rem; margin:16px 0 4px; }
+  ul { list-style:none; margin:0; padding:0; border-left:3px double var(--red); }
+  li { display:flex; justify-content:space-between; gap:12px; padding:10px 12px; border-bottom:1px solid #c9d8ea; overflow-wrap:anywhere; }
+  small { white-space:nowrap; opacity:.7; }
+  ul:empty::after { content:'Nothing here yet. Tap the mic and say “Ramesh 100 udri”.'; display:block; padding:12px; opacity:.7; }
+  #confirm { background:var(--gold); border-radius:14px; padding:12px; margin-top:12px; }
+  #confirm input, #confirm select { font:inherit; width:100%; padding:8px; margin-bottom:8px; border:0; border-radius:8px; }
+  .btn { display:inline-block; text-decoration:none; font:inherit; border:0; border-radius:8px; padding:6px 14px; background:var(--ink); color:#fff; cursor:pointer; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BolKhata</h1>
+  <p class="tag">Speak to write. Speak to ask.</p>
+  <fieldset class="lang" aria-label="Language">
+    <label><input type="radio" name="lang" value="kn-IN" checked><span>ಕನ್ನಡ</span></label>
+    <label><input type="radio" name="lang" value="hi-IN"><span>हिन्दी</span></label>
+    <label><input type="radio" name="lang" value="en-IN"><span>English</span></label>
+  </fieldset>
+  <button id="mic" aria-label="Tap and speak">🎤</button>
+  <p id="status" role="status">Tap the mic and speak</p>
+  <section class="book">
+    <form id="form">
+      <input id="text" aria-label="Entry" placeholder="Or type here">
+      <button>Next</button>
+    </form>
+    <div id="confirm" hidden>
+      <input id="cName" aria-label="Customer name" placeholder="Customer name">
+      <input id="cAmount" aria-label="Amount in rupees" type="number" min="1" placeholder="Amount ₹">
+      <select id="cType" aria-label="Type"><option value="credit">Gave on credit (udri)</option><option value="paid">Money received</option></select>
+      <button class="btn" id="save">✓ Save</button> <button class="btn" id="cancel">Cancel</button>
+    </div>
+    <p><a id="receipt" class="btn" target="_blank" rel="noopener" hidden>Send receipt on WhatsApp</a></p>
+    <h2>Customers who owe</h2>
+    <ul id="customers"></ul>
+    <h2>Today</h2>
+    <p id="summary"></p>
+    <button class="btn" id="speak">🔊 Read summary</button> <button class="btn" id="undo">Undo last entry</button>
+    <h2>History</h2>
+    <ul id="list"></ul>
+  </section>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const say = msg => $('status').textContent = msg;
+
+  const KEY = 'bolkhata';
+  let entries = [];
+  try { entries = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+
+  const CREDIT = /udri|udhaa?r|credit|baa?ki|ಉದ್ರಿ|ಸಾಲ|ಬಾಕಿ|उधार|बाकी/i;
+  const PAID = /paid|received|jama|kott|ಕೊಟ್ಟ|ಜಮಾ|ಪಾವತಿ|दिया|दिए|जमा|चुका/i;
+
+  // Simple rules for now; an AI model can replace this function later
+  const NUM = { 'ಐವತ್ತು':50, 'ನೂರು':100, 'ಇನ್ನೂರು':200, 'ಮುನ್ನೂರು':300, 'ಐನೂರು':500, 'ಸಾವಿರ':1000, aivattu:50, nooru:100, innooru:200, ainooru:500, savira:1000,
+    'पचास':50, 'सौ':100, 'हज़ार':1000, 'हजार':1000, pachas:50, sau:100, hazaar:1000, fifty:50, hundred:100, thousand:1000 };
+  const TIMES = { 'एक':1, 'दो':2, 'तीन':3, 'पांच':5, 'पाँच':5, ek:1, do:2, teen:3, paanch:5, one:1, two:2, three:3, five:5 };
+  const SKIP = /^(give|gave|to|from|received|paid|add|got|mr|mrs|ko|ge|se|ने|को|से|ಗೆ|₹|rs\.?|rupees?)$/i;
+  const words = text => text.trim().split(/\s+/).map(w => w.replace(/[.,?!।]+$/, ''));
+
+  function wordAmount(list) {
+    for (let i = 0; i < list.length; i++) {
+      const value = NUM[list[i].toLowerCase()];
+      if (!value) continue;
+      const times = value >= 100 && i ? TIMES[list[i - 1].toLowerCase()] || 1 : 1;
+      return value * times;
+    }
+    return '';
+  }
+
+  function parse(text) {
+    const clean = text.replace(/(\d),(\d)/g, '$1$2');
+    const money = clean.match(/(?:₹|rs\.?)\s*(\d+)|(\d+)\s*(?:₹|rs|rupees?|rupayi|ರೂ|रुप)/i);
+    const numbers = clean.match(/\d+/g);
+    const list = words(clean);
+    const name = list.find(w => w && !SKIP.test(w) && !/\d/.test(w) && !NUM[w.toLowerCase()] && !CREDIT.test(w) && !PAID.test(w)) || '';
+    return {
+      name: name.replace(/(ಅವರಿಗೆ|ಗೆ)$/, ''),
+      amount: money ? money[1] || money[2] : numbers ? numbers.at(-1) : wordAmount(list),
+      type: !CREDIT.test(clean) && PAID.test(clean) ? 'paid' : 'credit'
+    };
+  }
+
+  const language = () => document.querySelector('[name=lang]:checked').value;
+  function talk(message) {
+    const u = new SpeechSynthesisUtterance(message);
+    u.lang = language();
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    say(message);
+  }
+
+  function balance(name) {
+    return entries.filter(e => e.name.toLowerCase() === name.toLowerCase())
+      .reduce((due, e) => due + (e.type === 'credit' ? e.amount : -e.amount), 0);
+  }
+
+  const ASK = /how much|balance|kitn|eshtu|ಎಷ್ಟು|कितन/i;
+  function answer(text) {
+    const said = words(text.toLowerCase());
+    const found = entries.find(e => {
+      const name = e.name.toLowerCase();
+      return said.some(w => w === name || w === name + 'ge' || w === name + 'ಗೆ');
+    });
+    if (!found) return talk({ 'kn-IN':'ಆ ಹೆಸರಿನ ಗ್ರಾಹಕರು ಸಿಗಲಿಲ್ಲ', 'hi-IN':'इस नाम का ग्राहक नहीं मिला', 'en-IN':'I could not find that customer' }[language()]);
+    const due = Math.max(balance(found.name), 0);
+    talk({ 'kn-IN':`${found.name} ಅವರ ಬಾಕಿ ${due} ರೂಪಾಯಿ`, 'hi-IN':`${found.name} का बाकी ${due} रुपये है`, 'en-IN':`${found.name} owes ${due} rupees` }[language()]);
+  }
+
+  function row(left, right, extra) {
+    const li = document.createElement('li');
+    const a = document.createElement('span');
+    const b = document.createElement('small');
+    a.textContent = left;
+    b.textContent = right;
+    if (extra) b.append(' ', extra);
+    li.append(a, b);
+    return li;
+  }
+
+  let summary = '';
+  function render() {
+    const balances = new Map();
+    let credit = 0, paid = 0;
+    const today = new Date().toDateString();
+    $('list').replaceChildren();
+    for (const e of entries) {
+      const key = e.name.toLowerCase();
+      const c = balances.get(key) || { name: e.name, due: 0 };
+      c.due += e.type === 'credit' ? e.amount : -e.amount;
+      balances.set(key, c);
+      if (new Date(e.time).toDateString() === today) {
+        if (e.type === 'credit') credit += e.amount; else paid += e.amount;
+      }
+      $('list').prepend(row(`${e.name}: ${e.type === 'credit' ? 'credit' : 'paid'} ₹${e.amount}`,
+        new Date(e.time).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })));
+    }
+    $('customers').replaceChildren();
+    for (const c of balances.values()) {
+      if (c.due <= 0) continue;
+      const link = document.createElement('a');
+      link.textContent = 'Remind';
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.href = 'https://wa.me/?text=' + encodeURIComponent(`Namaste ${c.name}, a gentle reminder: ₹${c.due} is pending at our shop. Thank you!`);
+      $('customers').append(row(c.name, `₹${c.due}`, link));
+    }
+    summary = `Today you gave ${credit} rupees on credit and received ${paid} rupees.`;
+    $('summary').textContent = summary;
+  }
+
+  function store() {
+    try { localStorage.setItem(KEY, JSON.stringify(entries)); }
+    catch { say('Could not save on this device.'); }
+    render();
+  }
+
+  function review(text) {
+    $('receipt').hidden = true;
+    if (ASK.test(text)) { $('confirm').hidden = true; return answer(text); }
+    const p = parse(text);
+    $('cName').value = p.name;
+    $('cAmount').value = p.amount;
+    $('cType').value = p.type;
+    $('confirm').hidden = false;
+    say(`Heard: “${text}”. Check and save.`);
+  }
+
+  $('form').addEventListener('submit', e => {
+    e.preventDefault();
+    const text = $('text').value.trim();
+    if (text) review(text);
+    $('text').value = '';
+  });
+  $('save').onclick = () => {
+    const name = $('cName').value.trim();
+    const amount = Number($('cAmount').value);
+    if (!name || !(amount > 0)) return say('Please enter a name and an amount.');
+    entries.push({ name, amount, type: $('cType').value, time: Date.now() });
+    $('confirm').hidden = true;
+    say('Saved ✓');
+    store();
+    const what = $('cType').value === 'credit' ? 'Credit given' : 'Payment received';
+    $('receipt').href = 'https://wa.me/?text=' + encodeURIComponent(`BolKhata receipt\n${name}\n${what}: ₹${amount}\nTotal pending: ₹${Math.max(balance(name), 0)}`);
+    $('receipt').hidden = false;
+  };
+  $('cancel').onclick = () => { $('confirm').hidden = true; say('Cancelled'); };
+  $('undo').onclick = () => { $('receipt').hidden = true; if (entries.pop()) { say('Last entry removed'); store(); } };
+  $('speak').onclick = () => {
+    const [given, got] = summary.match(/\d+/g);
+    talk({ 'kn-IN':`ಇಂದು ಉದ್ರಿ ${given} ರೂಪಾಯಿ, ಬಂದ ಹಣ ${got} ರೂಪಾಯಿ`, 'hi-IN':`आज उधार ${given} रुपये, जमा ${got} रुपये`, 'en-IN':summary }[language()]);
+  };
+  render();
+
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Speech) {
+    $('mic').disabled = true;
+    say('Voice does not work in this browser. Try Chrome, or type below.');
+  } else {
+    const rec = new Speech();
+    $('mic').onclick = () => {
+      rec.lang = document.querySelector('[name=lang]:checked').value;
+      rec.start();
+      $('mic').disabled = true;
+      $('mic').classList.add('on');
+      say('Listening…');
+    };
+    rec.onresult = e => {
+      review(e.results[0][0].transcript);
+    };
+    rec.onerror = e => say(`Could not hear you (${e.error}). Try again or type.`);
+    rec.onend = () => {
+      $('mic').disabled = false;
+      $('mic').classList.remove('on');
+      if ($('status').textContent === 'Listening…') say('Nothing heard. Try again.');
+    };
+  }
+</script>
+</body>
+</html>
